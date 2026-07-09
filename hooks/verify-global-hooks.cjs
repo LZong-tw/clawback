@@ -124,8 +124,8 @@ function smokeReinject(command, eventName, consumer) {
     }
 
     if (consumer === 'codex') {
-      if (typeof parsed.additionalContext !== 'string' || parsed.hookSpecificOutput !== undefined) {
-        fail(`${eventName} smoke for Codex must emit top-level additionalContext and no hookSpecificOutput`);
+      if (typeof parsed.systemMessage !== 'string' || parsed.additionalContext !== undefined || parsed.hookSpecificOutput !== undefined) {
+        fail(`${eventName} smoke for Codex must emit systemMessage and no additionalContext/hookSpecificOutput`);
       }
       return;
     }

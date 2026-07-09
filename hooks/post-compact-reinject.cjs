@@ -42,7 +42,7 @@ function detectConsumer(argv = process.argv, hookDir = __dirname) {
 
 function buildContextOutput(additionalContext, eventName, consumer = 'claude') {
   if (consumer === 'codex') {
-    return { additionalContext };
+    return { systemMessage: additionalContext };
   }
 
   return {

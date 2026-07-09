@@ -54,7 +54,7 @@ describe('post-compact-reinject', () => {
     }
   });
 
-  it('emits top-level Codex PostCompact context output with --consumer codex', () => {
+  it('emits Codex PostCompact context as systemMessage with --consumer codex', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clawback-test-'));
     try {
       execFileSync('git', ['init'], { cwd: tmpDir, stdio: 'ignore' });
@@ -67,7 +67,8 @@ describe('post-compact-reinject', () => {
 
       assert.equal(exitCode, 0);
       const output = parseHookOutput(stdout);
-      assert.match(output?.additionalContext || '', /\[GOTCHAS/);
+      assert.match(output?.systemMessage || '', /\[GOTCHAS/);
+      assert.equal(output?.additionalContext, undefined);
       assert.equal(output?.hookSpecificOutput, undefined);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -80,7 +81,8 @@ describe('post-compact-reinject', () => {
 
     assert.equal(detectConsumer(argv, 'C:\\Users\\LZong\\.codex\\hooks'), 'codex');
     const output = buildContextOutput('ctx', 'PostCompact', detectConsumer(argv, 'C:\\Users\\LZong\\.codex\\hooks'));
-    assert.equal(output.additionalContext, 'ctx');
+    assert.equal(output.systemMessage, 'ctx');
+    assert.equal(output.additionalContext, undefined);
     assert.equal(output.hookSpecificOutput, undefined);
   });
 
