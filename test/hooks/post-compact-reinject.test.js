@@ -33,7 +33,7 @@ describe('post-compact-reinject', () => {
     assert.ok(result.includes('truncated'));
   });
 
-  it('emits hook-specific PostCompact context output', () => {
+  it('defaults to Claude hook-specific PostCompact context output', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clawback-test-'));
     try {
       execFileSync('git', ['init'], { cwd: tmpDir, stdio: 'ignore' });
@@ -52,6 +52,36 @@ describe('post-compact-reinject', () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('emits top-level Codex PostCompact context output with --consumer codex', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clawback-test-'));
+    try {
+      execFileSync('git', ['init'], { cwd: tmpDir, stdio: 'ignore' });
+      fs.writeFileSync(path.join(tmpDir, 'gotchas.md'), '- keep the lesson\n');
+
+      const { exitCode, stdout } = runHook('hooks/post-compact-reinject.cjs', {
+        hook_event_name: 'PostCompact',
+        cwd: tmpDir,
+      }, { CLAUDE_PROJECT_DIR: tmpDir }, ['--consumer', 'codex']);
+
+      assert.equal(exitCode, 0);
+      const output = parseHookOutput(stdout);
+      assert.match(output?.additionalContext || '', /\[GOTCHAS/);
+      assert.equal(output?.hookSpecificOutput, undefined);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('infers Codex output when an installed .codex hook command is missing --consumer', () => {
+    const { detectConsumer, buildContextOutput } = require('../../hooks/post-compact-reinject.cjs');
+    const argv = ['node', 'C:\\Users\\LZong\\.codex\\hooks\\post-compact-reinject.cjs'];
+
+    assert.equal(detectConsumer(argv, 'C:\\Users\\LZong\\.codex\\hooks'), 'codex');
+    const output = buildContextOutput('ctx', 'PostCompact', detectConsumer(argv, 'C:\\Users\\LZong\\.codex\\hooks'));
+    assert.equal(output.additionalContext, 'ctx');
+    assert.equal(output.hookSpecificOutput, undefined);
   });
 
   it('emits SessionStart context output (all-source reinjection)', () => {

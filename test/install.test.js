@@ -45,7 +45,11 @@ describe('install', () => {
       .flatMap(entry => entry.hooks || [])
       .map(hook => hook.command);
     assert.ok(sessionStartCommands.some(c => c.includes('post-compact-reinject.cjs')));
+    assert.ok(sessionStartCommands.every(c => c.includes('--consumer claude')));
     assert.equal(settings.hooks.PostCompact, undefined);
+    const stopCommands = settings.hooks.Stop.flatMap(entry => entry.hooks || []).map(hook => hook.command);
+    assert.ok(stopCommands.some(c => c.includes('stop-verify.cjs') && c.includes('--consumer claude')));
+    assert.ok(!JSON.stringify(settings.hooks).includes('--consumer codex'));
     assert.ok(settings.hooks.Notification);
   });
 
@@ -133,9 +137,11 @@ describe('install', () => {
 
     assert.ok(commands.some(command => command.includes('protect-files.cjs')));
     assert.ok(commands.some(command => command.includes('ui-antipattern-check.mjs')));
-    assert.ok(commands.some(command => command.includes('post-compact-reinject.cjs')));
+    assert.ok(commands.some(command => command.includes('post-compact-reinject.cjs') && command.includes('--consumer codex')));
+    assert.ok(commands.some(command => command.includes('stop-verify.cjs') && command.includes('--consumer codex')));
     assert.ok(codexHooks.hooks.PostCompact, 'Codex keeps PostCompact for reinject');
     assert.equal(codexHooks.hooks.SessionStart, undefined, 'Codex install does not add SessionStart');
+    assert.ok(commands.every(command => !command.includes('--consumer claude')));
     assert.ok(commands.every(command => command.startsWith('node "')));
     assert.ok(commands.every(command => !command.includes("node '")));
     assert.ok(commands.every(command => !/\b[A-Za-z_][A-Za-z0-9_]*=.*\s+node\b/.test(command)));

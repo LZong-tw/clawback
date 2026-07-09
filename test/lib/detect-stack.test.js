@@ -43,6 +43,17 @@ describe('detectStack', () => {
     assert.deepEqual(result.sourceExtensions, []);
   });
 
+  it('does not inherit stack config from ancestors outside the temp root', () => {
+    tempDir = makeTempProject({
+      'nested/leaf/file.txt': '',
+    });
+    const { detectStack } = require('../../lib/detect-stack.cjs');
+    const result = detectStack(path.join(tempDir, 'nested', 'leaf'));
+    assert.equal(result.pkg_mgr, null);
+    assert.deepEqual(result.lockfiles, []);
+    assert.deepEqual(result.sourceExtensions, []);
+  });
+
   it('detects TypeScript project', () => {
     tempDir = makeTempProject({
       'tsconfig.json': '{}',

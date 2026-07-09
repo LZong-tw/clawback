@@ -46,6 +46,7 @@ describe('stop-verify', () => {
       cwd: '/tmp',
     });
     assert.equal(exitCode, 0);
+    assert.equal(stdout, '');
     const output = parseHookOutput(stdout);
     // Should allow stop without checking — no top-level block decision.
     assert.ok(!output || output.decision !== 'block');
@@ -61,7 +62,7 @@ describe('stop-verify', () => {
     assert.equal(exitCode, 0);
   });
 
-  it('allows stop after circuit breaker reaches MAX_STRIKES', () => {
+  it('allows stop with a Claude warning after circuit breaker reaches MAX_STRIKES', () => {
     const counterPath = path.join(CACHE_DIR, 'stop-counter-test-cb.json');
     fs.mkdirSync(CACHE_DIR, { recursive: true });
     fs.writeFileSync(counterPath, JSON.stringify({ count: 3, ts: Date.now() }));
@@ -75,6 +76,42 @@ describe('stop-verify', () => {
     assert.equal(exitCode, 0);
     const output = parseHookOutput(stdout);
     assert.ok(output?.systemMessage?.includes('Circuit breaker'));
+  });
+
+  it('allows Codex stop silently after circuit breaker reaches MAX_STRIKES', () => {
+    const counterPath = path.join(CACHE_DIR, 'stop-counter-test-cb-codex.json');
+    fs.mkdirSync(CACHE_DIR, { recursive: true });
+    fs.writeFileSync(counterPath, JSON.stringify({ count: 3, ts: Date.now() }));
+
+    const { exitCode, stdout } = runHook('hooks/stop-verify.cjs', {
+      hook_event_name: 'Stop',
+      stop_hook_active: false,
+      session_id: 'test-cb-codex',
+      cwd: '/tmp',
+    }, {}, ['--consumer', 'codex']);
+    assert.equal(exitCode, 0);
+    assert.equal(stdout, '');
+    assert.equal(parseHookOutput(stdout), null);
+  });
+
+  it('infers Codex stop warning silence for installed .codex hook commands missing --consumer', () => {
+    const { detectConsumer, writeAllowWarning } = require('../../hooks/stop-verify.cjs');
+    const argv = ['node', 'C:\\Users\\LZong\\.codex\\hooks\\stop-verify.cjs'];
+
+    assert.equal(detectConsumer(argv, 'C:\\Users\\LZong\\.codex\\hooks'), 'codex');
+
+    const original = process.stdout.write;
+    let captured = '';
+    process.stdout.write = (chunk) => {
+      captured += chunk.toString();
+      return true;
+    };
+    try {
+      writeAllowWarning('warn', detectConsumer(argv, 'C:\\Users\\LZong\\.codex\\hooks'));
+    } finally {
+      process.stdout.write = original;
+    }
+    assert.equal(captured, '');
   });
 
   describe('blockStop schema', () => {

@@ -8,6 +8,39 @@ const { execFileSync } = require('node:child_process');
 const CACHE_DIR = path.join(os.tmpdir(), 'clawback');
 const MAX_STRIKES = 3;
 
+const CONSUMERS = new Set(['claude', 'codex']);
+
+function normalizeConsumer(value) {
+  const consumer = String(value || '').trim().toLowerCase();
+  return CONSUMERS.has(consumer) ? consumer : null;
+}
+
+function inferDefaultConsumer(argv = process.argv, hookDir = __dirname) {
+  const candidates = [hookDir, argv[1] || '']
+    .filter(Boolean)
+    .map(value => path.resolve(String(value)).toLowerCase());
+
+  if (candidates.some(value => value.includes(`${path.sep}.codex${path.sep}`))) {
+    return 'codex';
+  }
+
+  return 'claude';
+}
+
+function detectConsumer(argv = process.argv, hookDir = __dirname) {
+  for (let i = 2; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--consumer') {
+      return normalizeConsumer(argv[i + 1]) || inferDefaultConsumer(argv, hookDir);
+    }
+    const match = arg.match(/^--consumer=(.+)$/);
+    if (match) {
+      return normalizeConsumer(match[1]) || inferDefaultConsumer(argv, hookDir);
+    }
+  }
+  return inferDefaultConsumer(argv, hookDir);
+}
+
 try { fs.mkdirSync(CACHE_DIR, { recursive: true }); } catch {}
 
 let _detectStack, _safeExec;
@@ -122,6 +155,14 @@ function blockStop(reason) {
   process.stdout.write(JSON.stringify({ decision: 'block', reason }));
 }
 
+function writeAllowWarning(message, consumer = 'claude') {
+  if (consumer === 'codex') {
+    return;
+  }
+
+  process.stdout.write(JSON.stringify({ systemMessage: message }));
+}
+
 async function main() {
   let input;
   try {
@@ -140,14 +181,16 @@ async function main() {
   const sessionId = input.session_id || `fallback-${process.pid}-${Date.now()}`;
   const cwd = (process.env.CLAUDE_PROJECT_DIR || '').trim() || input.cwd || process.cwd();
   const counterPath = path.join(CACHE_DIR, `stop-counter-${sessionId}.json`);
+  const consumer = detectConsumer();
 
   // Circuit breaker check
   const count = readCounter(counterPath);
   if (count >= MAX_STRIKES) {
     // Allow stop but warn
-    process.stdout.write(JSON.stringify({
-      systemMessage: `[clawback] Circuit breaker: allowing stop after ${MAX_STRIKES} consecutive verification failures. Errors may remain.`,
-    }));
+    writeAllowWarning(
+      `[clawback] Circuit breaker: allowing stop after ${MAX_STRIKES} consecutive verification failures. Errors may remain.`,
+      consumer
+    );
     process.exit(0);
   }
 
@@ -252,3 +295,6 @@ if (require.main === module) {
 }
 
 module.exports = { blockStop, filterTscErrors, getModifiedFiles };
+module.exports.detectConsumer = detectConsumer;
+module.exports.inferDefaultConsumer = inferDefaultConsumer;
+module.exports.writeAllowWarning = writeAllowWarning;

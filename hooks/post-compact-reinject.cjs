@@ -7,6 +7,52 @@ const os = require('node:os');
 const CACHE_DIR = path.join(os.tmpdir(), 'clawback');
 const BUDGET = { gitState: 4096, gotchas: 4096, total: 10240 };
 
+const CONSUMERS = new Set(['claude', 'codex']);
+
+function normalizeConsumer(value) {
+  const consumer = String(value || '').trim().toLowerCase();
+  return CONSUMERS.has(consumer) ? consumer : null;
+}
+
+function inferDefaultConsumer(argv = process.argv, hookDir = __dirname) {
+  const candidates = [hookDir, argv[1] || '']
+    .filter(Boolean)
+    .map(value => path.resolve(String(value)).toLowerCase());
+
+  if (candidates.some(value => value.includes(`${path.sep}.codex${path.sep}`))) {
+    return 'codex';
+  }
+
+  return 'claude';
+}
+
+function detectConsumer(argv = process.argv, hookDir = __dirname) {
+  for (let i = 2; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--consumer') {
+      return normalizeConsumer(argv[i + 1]) || inferDefaultConsumer(argv, hookDir);
+    }
+    const match = arg.match(/^--consumer=(.+)$/);
+    if (match) {
+      return normalizeConsumer(match[1]) || inferDefaultConsumer(argv, hookDir);
+    }
+  }
+  return inferDefaultConsumer(argv, hookDir);
+}
+
+function buildContextOutput(additionalContext, eventName, consumer = 'claude') {
+  if (consumer === 'codex') {
+    return { additionalContext };
+  }
+
+  return {
+    hookSpecificOutput: {
+      hookEventName: eventName || 'SessionStart',
+      additionalContext,
+    },
+  };
+}
+
 let _safeExec;
 function getSafeExec() {
   if (!_safeExec) {
@@ -126,16 +172,16 @@ async function main() {
 
   // Output
   if (sections.length > 0) {
+    const consumer = detectConsumer();
     let context = sections.join('\n\n');
     if (context.length > BUDGET.total) {
       context = context.slice(0, BUDGET.total) + '\n[total context truncated to 10KB]';
     }
-    process.stdout.write(JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: input.hook_event_name || 'PostCompact',
-        additionalContext: context,
-      },
-    }));
+    process.stdout.write(JSON.stringify(buildContextOutput(
+      context,
+      input.hook_event_name || 'PostCompact',
+      consumer
+    )));
   }
 
   // Lazy cleanup
@@ -148,5 +194,5 @@ async function main() {
 if (require.main === module) {
   main();
 } else {
-  module.exports = { truncateWithSummary };
+  module.exports = { buildContextOutput, detectConsumer, inferDefaultConsumer, truncateWithSummary };
 }
