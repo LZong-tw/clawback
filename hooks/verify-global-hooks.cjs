@@ -39,6 +39,16 @@ function parseNodeCommand(command) {
   return match[1];
 }
 
+function parseConsumer(command) {
+  const spaced = command.match(/(?:^|\s)--consumer\s+(codex|claude)(?:\s|$)/);
+  if (spaced) return spaced[1];
+
+  const equals = command.match(/(?:^|\s)--consumer=(codex|claude)(?:\s|$)/);
+  if (equals) return equals[1];
+
+  return null;
+}
+
 function isClawbackCommand(command) {
   return CLAWBACK_HOOK_NAMES.some(name =>
     command.includes(`${name}.cjs`) || command.includes(`${name}.mjs`) || command.includes(`${name}.js`)
@@ -70,7 +80,7 @@ function shellCheck(scriptPath, shell) {
   });
 }
 
-function smokeReinject(command, eventName) {
+function smokeReinject(command, eventName, consumer) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clawback-reinject-'));
   try {
     try {
@@ -113,11 +123,73 @@ function smokeReinject(command, eventName) {
       return;
     }
 
+    if (consumer === 'codex') {
+      if (typeof parsed.additionalContext !== 'string' || parsed.hookSpecificOutput !== undefined) {
+        fail(`${eventName} smoke for Codex must emit top-level additionalContext and no hookSpecificOutput`);
+      }
+      return;
+    }
+
     const output = parsed.hookSpecificOutput;
-    if (output?.hookEventName !== eventName || typeof output.additionalContext !== 'string') {
-      fail(`${eventName} smoke must emit hookSpecificOutput with hookEventName=${eventName} and additionalContext`);
+    if (output?.hookEventName !== eventName || typeof output.additionalContext !== 'string' || parsed.additionalContext !== undefined) {
+      fail(`${eventName} smoke for Claude must emit hookSpecificOutput with hookEventName=${eventName} and additionalContext`);
     }
   } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+function smokeStopVerify(command, consumer) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clawback-stopverify-'));
+  const sessionId = `clawback-verify-stop-${process.pid}-${Date.now()}`;
+  const counterPath = path.join(os.tmpdir(), 'clawback', `stop-counter-${sessionId}.json`);
+  try {
+    fs.mkdirSync(path.dirname(counterPath), { recursive: true });
+    fs.writeFileSync(counterPath, JSON.stringify({ count: 3, ts: Date.now() }));
+
+    const input = JSON.stringify({
+      session_id: sessionId,
+      hook_event_name: 'Stop',
+      stop_hook_active: false,
+      cwd: tmpDir,
+    });
+    const result = spawnSync(command, {
+      cwd: tmpDir,
+      shell: true,
+      input,
+      encoding: 'utf8',
+      timeout: 15000,
+    });
+
+    if (result.status !== 0 || result.signal) {
+      fail(`Stop smoke exited ${result.status ?? result.signal}: ${(result.stderr || result.error || '').toString().trim()}`);
+      return;
+    }
+
+    const stdout = (result.stdout || '').trim();
+    if (consumer === 'codex') {
+      if (stdout) fail('Stop smoke for Codex must not emit non-blocking stdout');
+      return;
+    }
+
+    if (!stdout) {
+      fail('Stop smoke for Claude circuit breaker must emit a warning JSON object');
+      return;
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(stdout);
+    } catch (error) {
+      fail(`Stop smoke produced invalid JSON: ${error.message}`);
+      return;
+    }
+
+    if (typeof parsed.systemMessage !== 'string' || parsed.additionalContext !== undefined || parsed.hookSpecificOutput !== undefined) {
+      fail('Stop smoke for Claude must emit systemMessage only for non-blocking warnings');
+    }
+  } finally {
+    try { fs.unlinkSync(counterPath); } catch {}
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 }
@@ -171,8 +243,21 @@ for (const command of commands) {
   }
 
   if (command.includes('post-compact-reinject')) {
-    smokeReinject(command, 'PostCompact');
-    smokeReinject(command, 'SessionStart');
+    const consumer = parseConsumer(command);
+    if (!consumer) {
+      fail(`post-compact-reinject command must pass --consumer codex or --consumer claude: ${command}`);
+      continue;
+    }
+    smokeReinject(command, consumer === 'codex' ? 'PostCompact' : 'SessionStart', consumer);
+  }
+
+  if (command.includes('stop-verify')) {
+    const consumer = parseConsumer(command);
+    if (!consumer) {
+      fail(`stop-verify command must pass --consumer codex or --consumer claude: ${command}`);
+      continue;
+    }
+    smokeStopVerify(command, consumer);
   }
 }
 

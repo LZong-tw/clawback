@@ -38,6 +38,8 @@ function buildHooksConfig(hooksDir, extras = [], options = {}) {
     const suffix = args.length ? ` ${args.join(' ')}` : '';
     return `node "${path.join(hooksDir, file).replace(/\\/g, '/')}"${suffix}`;
   };
+  const consumer = options.consumer === 'codex' ? 'codex' : 'claude';
+  const consumerArgs = ['--consumer', consumer];
   const protectArgs = options.strictInfra ? ['--strict-infra'] : [];
   const includeNotification = options.includeNotification !== false;
   // Claude Code's PostCompact is side-effect-only (no additionalContext), so the
@@ -62,14 +64,14 @@ function buildHooksConfig(hooksDir, extras = [], options = {}) {
     ],
     Stop: [
       {
-        hooks: [{ type: 'command', command: nodeCmd('stop-verify.cjs') }],
+        hooks: [{ type: 'command', command: nodeCmd('stop-verify.cjs', consumerArgs) }],
       },
     ],
   };
 
   // Reinject git state + gotchas.md. SessionStart (no matcher) covers all
   // sources: startup | resume | clear | compact.
-  const reinjectEntry = { hooks: [{ type: 'command', command: nodeCmd('post-compact-reinject.cjs') }] };
+  const reinjectEntry = { hooks: [{ type: 'command', command: nodeCmd('post-compact-reinject.cjs', consumerArgs) }] };
   if (useSessionStartReinject) {
     config.SessionStart = [reinjectEntry];
   } else {
@@ -267,6 +269,7 @@ function install(options = {}) {
   const existingSettings = readJsonFile(settingsPath);
   const hooksConfig = buildHooksConfig(hooksDir, extras, {
     strictInfra: Boolean(options.strictInfra),
+    consumer: 'claude',
   });
   const mergedSettings = mergeSettings(existingSettings, hooksConfig);
   writeJsonFileAtomic(settingsPath, mergedSettings);
@@ -285,6 +288,7 @@ function install(options = {}) {
       strictInfra: Boolean(options.strictInfra),
       includeNotification: false,
       useSessionStartReinject: false,
+      consumer: 'codex',
     });
     const mergedCodexHooks = mergeSettings(existingCodexHooks, codexHooksConfig);
     writeJsonFileAtomic(codexHooksPath, mergedCodexHooks);
